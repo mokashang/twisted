@@ -1,0 +1,1 @@
+twisted.mail.pop3.POP3 now rejects USER, PASS, APOP and AUTH with -ERR once the session has authenticated, leaving the existing mailbox and logout callback in place.  Previously USER/PASS/APOP/AUTH were accepted in the TRANSACTION state, which violates RFC 1939 section 3 and RFC 1734.

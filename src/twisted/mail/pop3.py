@@ -679,15 +679,20 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         """
         Handle an AUTH command.
 
-        If the AUTH extension is not supported, send an error response.  If an
-        authentication mechanism was not specified in the command, send a list
-        of all supported authentication methods.  Otherwise, send an
-        authentication challenge to the client and transition to the
-        AUTH state.
+        If the client is already authenticated, send an error response and
+        leave the session unchanged.  If the AUTH extension is not supported,
+        send an error response.  If an authentication mechanism was not
+        specified in the command, send a list of all supported authentication
+        methods.  Otherwise, send an authentication challenge to the client
+        and transition to the AUTH state.
 
         @type args: L{bytes} or L{None}
         @param args: The name of an authentication mechanism.
         """
+        if self.mbox is not None:
+            self.failResponse(b"AUTH not permitted after authentication")
+            return
+
         if not getattr(self.factory, "challengers", None):
             self.failResponse(b"AUTH extension unsupported")
             return
@@ -743,9 +748,11 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         """
         Handle an APOP command.
 
-        Perform APOP authentication and complete the authorization process with
-        the L{_cbMailbox} callback function on success or the L{_ebMailbox}
-        and L{_ebUnexpected} errback functions on failure.
+        If the client is already authenticated, send an error response and
+        leave the session unchanged.  Otherwise perform APOP authentication
+        and complete the authorization process with the L{_cbMailbox}
+        callback function on success or the L{_ebMailbox} and
+        L{_ebUnexpected} errback functions on failure.
 
         @type user: L{bytes}
         @param user: A username.
@@ -753,6 +760,9 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         @type digest: L{bytes}
         @param digest: An MD5 digest string.
         """
+        if self.mbox is not None:
+            self.failResponse(b"APOP not permitted after authentication")
+            return
         d = defer.maybeDeferred(self.authenticateUserAPOP, user, digest)
         d.addCallbacks(
             self._cbMailbox, self._ebMailbox, callbackArgs=(user,)
@@ -823,12 +833,16 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         """
         Handle a USER command.
 
-        Save the username and send a successful response prompting the client
-        for the password.
+        If the client is already authenticated, send an error response and
+        leave the session unchanged.  Otherwise save the username and send a
+        successful response prompting the client for the password.
 
         @type user: L{bytes}
         @param user: A username.
         """
+        if self.mbox is not None:
+            self.failResponse(b"USER not permitted after authentication")
+            return
         self._userIs = user
         self.successResponse(b"USER accepted, send PASS")
 
@@ -836,11 +850,12 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         """
         Handle a PASS command.
 
-        If a USER command was previously received, authenticate the user and
-        complete the authorization process with the L{_cbMailbox} callback
-        function on success or the L{_ebMailbox} and L{_ebUnexpected} errback
-        functions on failure.  If a USER command was not previously received,
-        send an error response.
+        If the client is already authenticated, send an error response and
+        leave the session unchanged.  If a USER command was previously
+        received, authenticate the user and complete the authorization
+        process with the L{_cbMailbox} callback function on success or the
+        L{_ebMailbox} and L{_ebUnexpected} errback functions on failure.  If
+        a USER command was not previously received, send an error response.
 
         @type password: L{bytes}
         @param password: A password.
@@ -848,6 +863,9 @@ class POP3(basic.LineOnlyReceiver, policies.TimeoutMixin):
         @type words: L{tuple} of L{bytes}
         @param words: Other parts of the password split by spaces.
         """
+        if self.mbox is not None:
+            self.failResponse(b"PASS not permitted after authentication")
+            return
         if self._userIs is None:
             self.failResponse(b"USER required before PASS")
             return

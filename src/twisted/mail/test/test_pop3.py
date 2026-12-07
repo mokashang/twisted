@@ -794,6 +794,94 @@ class AnotherPOP3Tests(unittest.TestCase):
             after_auth_output=extra_output,
         ).addCallback(self.flushLoggedErrors, pop3.POP3Error)
 
+    def test_USER_after_authentication(self):
+        """
+        After successful authentication a USER command is rejected with
+        C{-ERR}, leaving the session unchanged.  RFC 1939 section 3 restricts
+        USER to the AUTHORIZATION state.
+        """
+        return self.run_PASS(
+            b"testuser",
+            b"testpassword",
+            after_auth_input=[b"USER someone"],
+            after_auth_output=[b"-ERR USER not permitted after authentication"],
+        )
+
+    def test_PASS_after_authentication(self):
+        """
+        After successful authentication a PASS command is rejected with
+        C{-ERR}, leaving the session unchanged.  RFC 1939 section 3 restricts
+        PASS to the AUTHORIZATION state.
+        """
+        return self.run_PASS(
+            b"testuser",
+            b"testpassword",
+            after_auth_input=[b"PASS anotherpassword"],
+            after_auth_output=[b"-ERR PASS not permitted after authentication"],
+        )
+
+    def test_USER_PASS_after_authentication(self):
+        """
+        After successful authentication, a second USER followed by PASS
+        sequence (as reported in the issue) is rejected at each step and does
+        not re-authenticate the session.
+        """
+        return self.run_PASS(
+            b"testuser",
+            b"testpassword",
+            after_auth_input=[b"USER someone", b"PASS secret"],
+            after_auth_output=[
+                b"-ERR USER not permitted after authentication",
+                b"-ERR PASS not permitted after authentication",
+            ],
+        )
+
+    def test_APOP_after_authentication(self):
+        """
+        After successful authentication an APOP command is rejected with
+        C{-ERR}, leaving the session unchanged.  RFC 1939 section 3 restricts
+        APOP to the AUTHORIZATION state.
+        """
+        return self.runTest(
+            [
+                b"APOP moshez dummy",
+                b"APOP second dummy",
+                b"QUIT",
+            ],
+            [
+                b"+OK <moshez>",
+                b"+OK Authentication succeeded",
+                b"-ERR APOP not permitted after authentication",
+                b"+OK ",
+            ],
+        )
+
+    def test_AUTH_after_authentication(self):
+        """
+        After successful authentication an AUTH command is rejected with
+        C{-ERR}, leaving the session unchanged.  RFC 1734 restricts AUTH to
+        the AUTHORIZATION state.
+        """
+        p = DummyPOP3()
+        p.factory = internet.protocol.Factory()
+        p.factory.challengers = {b"CRAM-MD5": None}
+        client = LineSendingProtocol(
+            [
+                b"APOP moshez dummy",
+                b"AUTH",
+                b"QUIT",
+            ]
+        )
+
+        def check(ignored):
+            self.assertEqual(client.response[1], b"+OK Authentication succeeded")
+            self.assertEqual(
+                client.response[2], b"-ERR AUTH not permitted after authentication"
+            )
+
+        d = loopback.loopbackAsync(p, client)
+        return d.addCallback(check)
+
 
 @implementer(pop3.IServerFactory)
 class TestServerFactory:
